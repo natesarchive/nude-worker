@@ -1,0 +1,43 @@
+# Dockerfile.wan — RunPod Serverless worker for Wan i2v "twerk" clips.
+#
+# Sibling of the stills image (natesarchive/nude-worker, Dockerfile on main).
+# Same base, same conventions: models live on the network volume and are read
+# via the stock /comfyui/extra_model_paths.yaml; only custom nodes are baked in.
+#
+# Build context: repo root of natesarchive/nude-worker (copy this file there
+# as Dockerfile.wan, or build with: docker build -f Dockerfile.wan .)
+#
+# VERIFY at build time:
+#  - Base tag 5.10.0-base is the pin the stills endpoint runs. The worker-comfyui
+#    notes file mentions 5.11.0 as "latest release" but the live stills image
+#    was built on 5.10.0-base; keep 5.10.0 unless the stills image is re-pinned.
+#  - Watch the build log for the VHS requirements install (opencv etc.).
+
+FROM runpod/worker-comfyui:5.10.0-base
+
+# curl: needed by our build steps (same fix the stills image needed on line 3).
+# ffmpeg: VHS_VideoCombine shells out to ffmpeg for the mp4 mux; the base image
+# ships imageio-ffmpeg for core nodes, but a system ffmpeg removes any doubt.
+# git: for the custom-node clone below.
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl git ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+# --- Custom nodes -----------------------------------------------------------
+# Everything the twerk workflow needs for the Wan pass itself is CORE ComfyUI
+# (present in the base image, nothing to install):
+#   UNETLoader, CLIPLoader, VAELoader, CLIPTextEncode, ModelSamplingSD3,
+#   Wan22ImageToVideoLatent, KSampler, VAEDecode, LoadImage.
+# The one non-core piece is the output node: VHS_VideoCombine
+# (Kosinkadink/ComfyUI-VideoHelperSuite) — the battle-tested mp4 combine the
+# old pod's video outputs used, and the node worker-comfyui reliably harvests
+# video files from. (Core CreateVideo/SaveVideo exist as a fallback; see
+# DEPLOY-PLAN.md test plan if VHS output harvesting misbehaves.)
+RUN git clone --depth 1 https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git \
+        /comfyui/custom_nodes/ComfyUI-VideoHelperSuite \
+    && pip install --no-cache-dir -r /comfyui/custom_nodes/ComfyUI-VideoHelperSuite/requirements.txt
+
+# No model weights are baked into this image. Wan 2.2 TI2V-5B weights are staged
+# on the network volume (see MODEL-SPEC.md) and resolved through the stock
+# extra_model_paths.yaml (models/unet, models/clip, models/vae).
