@@ -6,6 +6,13 @@ RUN apt-get update && apt-get install -y curl && mkdir -p /comfyui/models/RMBG/s
 # the surviving equivalent pack: same GroundingDINO+SAM nodes and model folders (grounding-dino / sams).
 # It vendors its own local_groundingdino + sam_hq code, so no GroundingDINO C++ extension compile is needed.
 RUN cd /comfyui/custom_nodes && git clone --depth 1 https://github.com/storyicon/comfyui_segment_anything.git && pip install --no-cache-dir -r /comfyui/custom_nodes/comfyui_segment_anything/requirements.txt
+# Alias the segment nodes under kijai-style bare class names, so API workflows written
+# against kijai's ComfyUI-Segment-Anything (GroundingDinoModelLoader, SAMModelLoader,
+# GroundingDinoSAMSegment) resolve. The storyicon pack only registers those classes with
+# a " (segment anything)" suffix, and ComfyUI requires an exact class-name match: bare
+# names failed with missing_node_type on API jobs while suffixed names rendered fine
+# on the same worker. This tiny pack just re-exports the same classes under bare names.
+RUN mkdir -p /comfyui/custom_nodes/segment_anything_aliases && printf '%s\n' '"""Alias bare (kijai-style) class names for the storyicon segment nodes."""' 'import os, sys' 'sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))' 'from comfyui_segment_anything.node import GroundingDinoModelLoader, SAMModelLoader, GroundingDinoSAMSegment' '' 'NODE_CLASS_MAPPINGS = {' '    "GroundingDinoModelLoader": GroundingDinoModelLoader,' '    "SAMModelLoader": SAMModelLoader,' '    "GroundingDinoSAMSegment": GroundingDinoSAMSegment,' '}' 'NODE_DISPLAY_NAME_MAPPINGS = {' '    "GroundingDinoModelLoader": "GroundingDinoModelLoader",' '    "SAMModelLoader": "SAMModelLoader",' '    "GroundingDinoSAMSegment": "GroundingDinoSAMSegment",' '}' > /comfyui/custom_nodes/segment_anything_aliases/__init__.py && ls -l /comfyui/custom_nodes/segment_anything_aliases/ && cat /comfyui/custom_nodes/segment_anything_aliases/__init__.py
 # Bake the weights into the image at the folders the pack registers, plus the BERT encoder GroundingDINO needs.
 # NOTE: the BERT repo moved from google/bert-base-uncased to google-bert/bert-base-uncased; the old URL
 # returns a 29-byte 401 body ("Invalid username or password."), so curl -f is used below: a failed download
